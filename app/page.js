@@ -2,7 +2,7 @@
 import { useState } from 'react';
 
 // 選挙区データ（全20区・最新候補者名 2026/2/2更新）
-const districts = [
+const initialDistricts = [
   {
     id: 1, name: "1区", areas: "中区・磯子区・金沢区", prediction: "中道", intensity: "接戦",
     candidates: [
@@ -209,24 +209,67 @@ const kanagawaElected = [
   { party: "維新", name: "藤巻健太", district: "14区", sekihaiRate: 65.8, color: "#22c55e" },
 ];
 
-const jiminSeats = districts.filter(d => d.prediction === '自民').length;
-const chudoSeats = districts.filter(d => d.prediction === '中道').length;
-const sessenSeats = districts.filter(d => d.prediction === '接戦').length;
-
 const partyColors = {
   "自民": "#ef4444", "中道": "#3b82f6", "維新": "#22c55e", "国民": "#f97316",
   "共産": "#dc2626", "れいわ": "#ec4899", "参政": "#ea580c", "保守": "#78350f"
 };
 
-const partyBgColors = {
-  "自民": "bg-red-500", "中道": "bg-blue-500", "維新": "bg-green-500", "国民": "bg-orange-500",
-  "共産": "bg-red-700", "れいわ": "bg-pink-500", "参政": "bg-orange-600", "保守": "bg-amber-800"
-};
-
 export default function Home() {
+  const [districts, setDistricts] = useState(initialDistricts);
   const [selectedDistrict, setSelectedDistrict] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
-  const [showAllElected, setShowAllElected] = useState(false);
+  
+  // AI更新用
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [lastUpdate, setLastUpdate] = useState(null);
+  const [aiSummary, setAiSummary] = useState(null);
+
+  const handleAIUpdate = async () => {
+    setIsUpdating(true);
+    try {
+      const response = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1500,
+          messages: [{ 
+            role: "user", 
+            content: `2026年2月8日投開票の衆議院選挙について、神奈川県の最新情勢を分析してください。以下のJSON形式で回答:
+{"summary":"情勢サマリー100字","updates":[{"id":選挙区番号,"prediction":"自民"か"中道"か"接戦","intensity":"情勢","analysis":"分析"}]}` 
+          }],
+          tools: [{ type: "web_search_20250305", name: "web_search" }]
+        })
+      });
+      const data = await response.json();
+      const text = data.content.map(i => i.text || "").join("");
+      const match = text.match(/\{[\s\S]*\}/);
+      if (match) {
+        const result = JSON.parse(match[0]);
+        if (result.updates?.length) {
+          setDistricts(prev => {
+            const updated = [...prev];
+            result.updates.forEach(u => {
+              const idx = updated.findIndex(d => d.id === u.id);
+              if (idx !== -1) {
+                updated[idx] = { ...updated[idx], prediction: u.prediction, intensity: u.intensity, analysis: u.analysis };
+              }
+            });
+            return updated;
+          });
+        }
+        setAiSummary(result.summary);
+      }
+      setLastUpdate(new Date().toLocaleString('ja-JP'));
+    } catch (e) {
+      console.error(e);
+    }
+    setIsUpdating(false);
+  };
+
+  const jiminSeats = districts.filter(d => d.prediction === '自民').length;
+  const chudoSeats = districts.filter(d => d.prediction === '中道').length;
+  const sessenSeats = districts.filter(d => d.prediction === '接戦').length;
 
   const getPredictionColor = (prediction) => {
     if (prediction === '自民') return 'from-red-400 to-red-600';
@@ -236,228 +279,236 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-pink-50">
-      <header className="bg-gradient-to-r from-violet-500 via-fuchsia-500 to-pink-500 py-6 px-4 shadow-xl">
+      <header className="bg-gradient-to-r from-violet-500 via-fuchsia-500 to-pink-500 py-4 px-3 shadow-xl">
         <div className="max-w-4xl mx-auto">
-          <p className="text-pink-100 text-xs font-bold tracking-wider">2026年2月8日投開票</p>
-          <h1 className="text-3xl font-black text-white drop-shadow-lg tracking-tight">神奈川県衆議院選挙AI予測</h1>
-          <p className="text-pink-100 text-sm mt-1 font-medium">小選挙区20区 + 南関東比例23議席</p>
+          <p className="text-pink-100 text-xs font-bold">2026年2月8日投開票</p>
+          <h1 className="text-xl sm:text-2xl font-black text-white drop-shadow-lg">神奈川県衆院選AI予測</h1>
         </div>
       </header>
 
-      <nav className="bg-white/90 backdrop-blur-md border-b border-pink-100 sticky top-0 z-10 shadow-sm">
+      {/* AI更新パネル */}
+      <div className="bg-white/80 backdrop-blur px-3 py-2 border-b border-pink-100">
+        <div className="max-w-4xl mx-auto flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleAIUpdate}
+            disabled={isUpdating}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold text-white shadow transition ${
+              isUpdating ? 'bg-gray-400' : 'bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:opacity-90'
+            }`}
+          >
+            {isUpdating ? '分析中...' : 'AI更新'}
+          </button>
+          {lastUpdate && <span className="text-xs text-slate-500">{lastUpdate}</span>}
+        </div>
+      </div>
+
+      {aiSummary && (
+        <div className="bg-gradient-to-r from-violet-100 to-fuchsia-100 px-3 py-2 border-b border-fuchsia-200">
+          <p className="text-xs text-fuchsia-800 max-w-4xl mx-auto">{aiSummary}</p>
+        </div>
+      )}
+
+      <nav className="bg-white/90 backdrop-blur-md border-b border-pink-100 sticky top-0 z-10">
         <div className="max-w-4xl mx-auto flex">
           {[
-            { key: 'overview', label: '概要', icon: '📊' },
-            { key: 'districts', label: '小選挙区', icon: '🗳️' },
-            { key: 'proportional', label: '比例代表', icon: '📈' }
+            { key: 'overview', label: '概要' },
+            { key: 'districts', label: '小選挙区' },
+            { key: 'proportional', label: '比例' }
           ].map((tab) => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`px-5 py-4 text-sm font-bold transition-all flex items-center gap-2 ${
+              className={`flex-1 py-2.5 text-xs font-bold transition-all ${
                 activeTab === tab.key 
-                  ? 'text-fuchsia-600 border-b-4 border-fuchsia-500 bg-fuchsia-50/50' 
-                  : 'text-slate-500 hover:text-fuchsia-500 hover:bg-pink-50/50'
+                  ? 'text-fuchsia-600 border-b-2 border-fuchsia-500 bg-fuchsia-50/50' 
+                  : 'text-slate-500'
               }`}
             >
-              <span>{tab.icon}</span>
               {tab.label}
             </button>
           ))}
         </div>
       </nav>
 
-      <main className="max-w-4xl mx-auto p-4">
+      <main className="max-w-4xl mx-auto p-3">
         {activeTab === 'overview' && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-3 gap-3">
-              <div className="bg-white rounded-3xl p-5 shadow-lg border border-pink-100 hover:shadow-xl transition-shadow">
-                <p className="text-slate-400 text-xs font-bold tracking-wider">小選挙区予測</p>
-                <div className="flex items-end gap-2 mt-3">
-                  <span className="text-4xl font-black text-red-500">{jiminSeats}</span>
-                  <span className="text-sm text-slate-500 pb-1">自民</span>
-                  <span className="text-slate-300 mx-1 pb-1">:</span>
-                  <span className="text-4xl font-black text-blue-500">{chudoSeats}</span>
-                  <span className="text-sm text-slate-500 pb-1">中道</span>
+          <div className="space-y-3">
+            {/* サマリー - モバイル最適化 */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="bg-white rounded-2xl p-3 shadow-lg border border-pink-100">
+                <p className="text-slate-400 text-xs font-bold">小選挙区</p>
+                <div className="flex items-end gap-1 mt-1">
+                  <span className="text-2xl font-black text-red-500">{jiminSeats}</span>
+                  <span className="text-xs text-slate-400 pb-0.5">自</span>
+                  <span className="text-slate-300 pb-0.5">:</span>
+                  <span className="text-2xl font-black text-blue-500">{chudoSeats}</span>
+                  <span className="text-xs text-slate-400 pb-0.5">中</span>
                 </div>
-                {sessenSeats > 0 && <p className="text-xs text-purple-500 mt-2 font-medium">接戦 {sessenSeats}区</p>}
+                {sessenSeats > 0 && <p className="text-xs text-purple-500 mt-1">接戦{sessenSeats}</p>}
               </div>
-              <div className="bg-white rounded-3xl p-5 shadow-lg border border-pink-100 hover:shadow-xl transition-shadow">
-                <p className="text-slate-400 text-xs font-bold tracking-wider">比例南関東</p>
-                <p className="text-4xl font-black mt-3 bg-gradient-to-r from-violet-500 to-fuchsia-500 bg-clip-text text-transparent">23<span className="text-lg text-slate-400 ml-1">議席</span></p>
+              <div className="bg-white rounded-2xl p-3 shadow-lg border border-pink-100">
+                <p className="text-slate-400 text-xs font-bold">比例</p>
+                <p className="text-2xl font-black mt-1 text-fuchsia-500">23<span className="text-xs text-slate-400">席</span></p>
               </div>
-              <div className="bg-white rounded-3xl p-5 shadow-lg border border-pink-100 hover:shadow-xl transition-shadow">
-                <p className="text-slate-400 text-xs font-bold tracking-wider">神奈川比例復活</p>
-                <p className="text-4xl font-black mt-3 text-amber-500">{kanagawaElected.length}<span className="text-lg text-slate-400 ml-1">名</span></p>
+              <div className="bg-white rounded-2xl p-3 shadow-lg border border-pink-100">
+                <p className="text-slate-400 text-xs font-bold">復活</p>
+                <p className="text-2xl font-black mt-1 text-amber-500">{kanagawaElected.length}<span className="text-xs text-slate-400">名</span></p>
               </div>
             </div>
 
-            <div className="bg-white rounded-3xl p-6 shadow-lg border border-pink-100">
-              <h2 className="text-sm font-black mb-4 text-slate-700 flex items-center gap-2">
-                <span className="text-xl">🗾</span>選挙区マップ（タップで詳細）
-              </h2>
-              <div className="grid grid-cols-5 gap-2">
+            {/* 選挙区マップ - モバイル5列 */}
+            <div className="bg-white rounded-2xl p-3 shadow-lg border border-pink-100">
+              <h2 className="text-xs font-black mb-2 text-slate-700">選挙区マップ（タップで詳細）</h2>
+              <div className="grid grid-cols-5 gap-1.5">
                 {districts.map((d) => (
                   <button
                     key={d.id}
                     onClick={() => setSelectedDistrict(d)}
-                    className={`p-3 rounded-2xl text-center transition-all hover:scale-110 hover:-rotate-1 shadow-md bg-gradient-to-br ${getPredictionColor(d.prediction)} ${
-                      selectedDistrict?.id === d.id ? 'ring-4 ring-yellow-400 ring-offset-2 scale-110' : ''
+                    className={`p-2 rounded-xl text-center transition-all shadow bg-gradient-to-br ${getPredictionColor(d.prediction)} ${
+                      selectedDistrict?.id === d.id ? 'ring-2 ring-yellow-400 scale-105' : ''
                     }`}
                   >
-                    <p className="font-black text-white text-lg drop-shadow">{d.id}</p>
-                    <p className="text-xs text-white/90 font-medium">{d.prediction === '接戦' ? '?' : d.prediction}</p>
+                    <p className="font-black text-white text-sm">{d.id}</p>
                   </button>
                 ))}
               </div>
+              <div className="flex gap-3 mt-2 justify-center text-xs">
+                <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-red-500"></span>自民</span>
+                <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-blue-500"></span>中道</span>
+                <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-purple-500"></span>接戦</span>
+              </div>
             </div>
 
+            {/* 選択した選挙区 */}
             {selectedDistrict && (
-              <div className="bg-white rounded-3xl p-6 shadow-2xl border-2 border-fuchsia-300 animate-in slide-in-from-bottom-4">
+              <div className="bg-white rounded-2xl p-4 shadow-xl border-2 border-fuchsia-300">
                 <div className="flex justify-between items-start">
                   <div>
-                    <h3 className="font-black text-xl text-slate-800">神奈川{selectedDistrict.name}</h3>
-                    <p className="text-slate-500 text-sm">{selectedDistrict.areas}</p>
+                    <h3 className="font-black text-lg text-slate-800">神奈川{selectedDistrict.name}</h3>
+                    <p className="text-slate-500 text-xs">{selectedDistrict.areas}</p>
                   </div>
-                  <button onClick={() => setSelectedDistrict(null)} className="text-slate-300 hover:text-slate-600 text-3xl leading-none hover:rotate-90 transition-transform">&times;</button>
+                  <button onClick={() => setSelectedDistrict(null)} className="text-slate-300 text-2xl">&times;</button>
                 </div>
-                <div className="flex gap-2 mt-3 mb-4">
-                  <span className={`px-4 py-2 rounded-full text-sm font-black text-white shadow-md bg-gradient-to-r ${getPredictionColor(selectedDistrict.prediction)}`}>
-                    予測: {selectedDistrict.prediction}
+                <div className="flex gap-2 mt-2 mb-3">
+                  <span className={`px-3 py-1 rounded-full text-xs font-black text-white bg-gradient-to-r ${getPredictionColor(selectedDistrict.prediction)}`}>
+                    {selectedDistrict.prediction}
                   </span>
-                  <span className="px-4 py-2 rounded-full text-sm font-bold bg-slate-100 text-slate-600">{selectedDistrict.intensity}</span>
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600">{selectedDistrict.intensity}</span>
                 </div>
-                <div className="space-y-2 mb-4">
+                <div className="space-y-1.5 mb-3">
                   {selectedDistrict.candidates.map((c, i) => (
-                    <div key={i} className="flex items-center justify-between bg-gradient-to-r from-slate-50 to-white rounded-2xl px-4 py-3 shadow-sm border border-slate-100">
-                      <div className="flex items-center gap-3">
-                        <span className="w-4 h-4 rounded-full shadow-md" style={{ backgroundColor: partyColors[c.party] || '#94a3b8' }}></span>
-                        <span className="font-bold text-slate-800">{c.name}</span>
-                        <span className="text-xs text-slate-500 bg-slate-200 px-2 py-1 rounded-full font-medium">{c.status}{c.times > 0 ? ` ${c.times}回` : ''}</span>
+                    <div key={i} className="flex items-center justify-between bg-slate-50 rounded-xl px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-3 h-3 rounded-full" style={{ backgroundColor: partyColors[c.party] || '#94a3b8' }}></span>
+                        <span className="font-bold text-sm text-slate-800">{c.name}</span>
+                        <span className="text-xs text-slate-500">{c.status}</span>
                       </div>
-                      <span className="text-sm font-black px-3 py-1 rounded-full text-white shadow-sm" style={{ backgroundColor: partyColors[c.party] || '#64748b' }}>{c.party}</span>
+                      <span className="text-xs font-bold px-2 py-0.5 rounded-full text-white" style={{ backgroundColor: partyColors[c.party] || '#64748b' }}>{c.party}</span>
                     </div>
                   ))}
                 </div>
-                <p className="text-sm text-slate-600 bg-gradient-to-r from-fuchsia-50 to-pink-50 p-4 rounded-2xl font-medium">{selectedDistrict.analysis}</p>
+                <p className="text-xs text-slate-600 bg-fuchsia-50 p-3 rounded-xl">{selectedDistrict.analysis}</p>
               </div>
             )}
           </div>
         )}
 
         {activeTab === 'districts' && (
-          <div className="space-y-4">
+          <div className="space-y-2">
             {districts.map((d) => (
-              <div key={d.id} className="bg-white rounded-3xl p-5 shadow-lg border border-pink-100 hover:shadow-xl transition-shadow">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="flex items-center gap-3">
-                    <span className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-white text-lg shadow-md bg-gradient-to-br ${getPredictionColor(d.prediction)}`}>{d.id}</span>
+              <div key={d.id} className="bg-white rounded-2xl p-3 shadow-lg border border-pink-100">
+                <div className="flex justify-between items-start mb-2">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-white text-sm bg-gradient-to-br ${getPredictionColor(d.prediction)}`}>{d.id}</span>
                     <div>
-                      <span className="font-black text-lg text-slate-800">{d.id}区</span>
+                      <span className="font-black text-sm text-slate-800">{d.id}区</span>
                       <p className="text-xs text-slate-500">{d.areas}</p>
                     </div>
                   </div>
-                  <div className="flex gap-2">
-                    <span className={`px-3 py-1.5 rounded-full text-xs font-black text-white shadow-sm bg-gradient-to-r ${getPredictionColor(d.prediction)}`}>
+                  <div className="flex gap-1">
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-bold text-white bg-gradient-to-r ${getPredictionColor(d.prediction)}`}>
                       {d.prediction}
                     </span>
-                    <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600">{d.intensity}</span>
                   </div>
                 </div>
-                <div className="space-y-2">
-                  {d.candidates.map((c, i) => (
-                    <div key={i} className="flex items-center justify-between text-sm bg-slate-50 rounded-xl px-4 py-2.5">
-                      <div className="flex items-center gap-3">
-                        <span className="w-3 h-3 rounded-full shadow-sm" style={{ backgroundColor: partyColors[c.party] || '#94a3b8' }}></span>
+                <div className="space-y-1">
+                  {d.candidates.slice(0, 3).map((c, i) => (
+                    <div key={i} className="flex items-center justify-between text-xs bg-slate-50 rounded-lg px-2 py-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: partyColors[c.party] || '#94a3b8' }}></span>
                         <span className="font-bold text-slate-800">{c.name}</span>
-                        <span className="text-xs text-slate-500 bg-slate-200 px-2 py-0.5 rounded-full">{c.status}{c.times > 0 ? `/${c.times}回` : ''}</span>
                       </div>
-                      <span className="text-xs font-black px-2 py-1 rounded-full text-white" style={{ backgroundColor: partyColors[c.party] || '#64748b' }}>{c.party}</span>
+                      <span className="font-bold px-1.5 py-0.5 rounded text-white text-xs" style={{ backgroundColor: partyColors[c.party] || '#64748b' }}>{c.party}</span>
                     </div>
                   ))}
+                  {d.candidates.length > 3 && (
+                    <p className="text-xs text-slate-400 text-center">他{d.candidates.length - 3}名</p>
+                  )}
                 </div>
-                <p className="text-xs text-slate-500 mt-3 pt-3 border-t border-slate-100">{d.analysis}</p>
+                <p className="text-xs text-slate-500 mt-2 pt-2 border-t border-slate-100">{d.analysis}</p>
               </div>
             ))}
           </div>
         )}
 
         {activeTab === 'proportional' && (
-          <div className="space-y-5">
-            <div className="bg-white rounded-3xl p-6 shadow-lg border border-pink-100">
-              <h2 className="font-black mb-2 text-slate-800 flex items-center gap-2">
-                <span className="text-xl">🏛️</span>南関東ブロック 比例代表 23議席
-              </h2>
-              <p className="text-xs text-slate-500 mb-4">神奈川・千葉・山梨</p>
-              <div className="flex h-10 rounded-2xl overflow-hidden mb-4 shadow-inner">
+          <div className="space-y-3">
+            <div className="bg-white rounded-2xl p-4 shadow-lg border border-pink-100">
+              <h2 className="font-black text-sm mb-1 text-slate-800">南関東比例 23議席</h2>
+              <p className="text-xs text-slate-500 mb-3">神奈川・千葉・山梨</p>
+              <div className="flex h-6 rounded-xl overflow-hidden mb-3">
                 {proportionalData.map((p) => (
                   <div
                     key={p.party}
-                    className="flex items-center justify-center text-xs font-black text-white"
+                    className="flex items-center justify-center text-xs font-bold text-white"
                     style={{ width: `${(p.seats / 23) * 100}%`, backgroundColor: p.color }}
                   >
                     {p.seats >= 2 ? p.seats : ''}
                   </div>
                 ))}
               </div>
-              <div className="grid grid-cols-2 gap-2 text-sm">
+              <div className="grid grid-cols-2 gap-1 text-xs">
                 {proportionalData.map((p) => (
-                  <div key={p.party} className="flex justify-between bg-slate-50 rounded-xl px-4 py-3 items-center">
-                    <span className="flex items-center gap-3">
-                      <span className="w-4 h-4 rounded-full shadow-sm" style={{ backgroundColor: p.color }}></span>
-                      <span className="text-slate-700 font-medium">{p.fullName}</span>
+                  <div key={p.party} className="flex justify-between bg-slate-50 rounded-lg px-2 py-1.5 items-center">
+                    <span className="flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-full" style={{ backgroundColor: p.color }}></span>
+                      <span className="text-slate-700">{p.fullName}</span>
                     </span>
-                    <span className="font-black text-lg" style={{ color: p.color }}>{p.seats}</span>
+                    <span className="font-black" style={{ color: p.color }}>{p.seats}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="bg-white rounded-3xl p-6 shadow-lg border border-pink-100">
-              <h3 className="font-black mb-4 text-slate-800 flex items-center gap-2">
-                <span className="text-xl">🎯</span>神奈川関連 比例復活予測（{kanagawaElected.length}名）
-              </h3>
-              <div className="space-y-3">
+            <div className="bg-white rounded-2xl p-4 shadow-lg border border-pink-100">
+              <h3 className="font-black text-sm mb-3 text-slate-800">神奈川 惜敗復活予測</h3>
+              <div className="space-y-2">
                 {kanagawaElected.sort((a, b) => b.sekihaiRate - a.sekihaiRate).map((c, i) => (
-                  <div key={i} className="bg-gradient-to-r from-slate-50 to-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                  <div key={i} className="bg-slate-50 rounded-xl p-2">
                     <div className="flex justify-between items-center">
-                      <div className="flex items-center gap-3">
-                        <span className="w-2 h-12 rounded-full" style={{ backgroundColor: c.color }}></span>
+                      <div className="flex items-center gap-2">
+                        <span className="w-1 h-6 rounded-full" style={{ backgroundColor: c.color }}></span>
                         <div>
-                          <p className="font-bold text-slate-800">{c.name}</p>
-                          <p className="text-xs text-slate-500 flex items-center gap-2">
-                            <span className="font-bold px-2 py-0.5 rounded text-white text-xs" style={{ backgroundColor: c.color }}>{c.party}</span>
-                            神奈川{c.district}
-                          </p>
+                          <p className="font-bold text-sm text-slate-800">{c.name}</p>
+                          <p className="text-xs text-slate-500">{c.party} {c.district}</p>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <p className="text-2xl font-black text-amber-500">{c.sekihaiRate}%</p>
-                        <p className="text-xs text-slate-400">惜敗率</p>
-                      </div>
+                      <span className="text-lg font-black text-amber-500">{c.sekihaiRate}%</span>
                     </div>
-                    <div className="mt-3 h-3 bg-slate-200 rounded-full overflow-hidden">
-                      <div className="h-full rounded-full transition-all bg-gradient-to-r from-amber-400 to-amber-500" style={{ width: `${c.sekihaiRate}%` }}></div>
+                    <div className="mt-1 h-2 bg-slate-200 rounded-full overflow-hidden">
+                      <div className="h-full rounded-full bg-amber-400" style={{ width: `${c.sekihaiRate}%` }}></div>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
-
-            <div className="bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 rounded-3xl p-6 border-2 border-amber-200 shadow-lg">
-              <h3 className="font-black mb-3 text-amber-800 flex items-center gap-2">
-                <span className="text-xl">💡</span>惜敗率とは？
-              </h3>
-              <p className="text-sm text-amber-700 font-medium">惜敗率 = 自分の得票数 ÷ 当選者の得票数 × 100</p>
-              <p className="text-xs text-amber-600 mt-2">同じ政党内で惜敗率が高い順に比例議席が割り当てられます。数字が高いほど復活当選しやすくなります。</p>
             </div>
           </div>
         )}
       </main>
 
-      <footer className="bg-gradient-to-r from-slate-800 to-slate-900 mt-10 py-6 px-4 text-center">
-        <p className="text-slate-400 text-sm">AIによる予測です。実際の選挙結果を保証するものではありません。</p>
-        <p className="text-slate-500 text-xs mt-2">最終更新: 2026年2月2日</p>
+      <footer className="bg-slate-800 mt-6 py-4 px-3 text-center">
+        <p className="text-slate-400 text-xs">AI予測です。選挙結果を保証するものではありません。</p>
+        <p className="text-slate-500 text-xs mt-1">更新: {lastUpdate || '2026年2月2日'}</p>
       </footer>
     </div>
   );
