@@ -171,12 +171,12 @@ const initialDistricts = [
     analysis: "旧公明・古屋氏が中道改革連合から出馬。組織力で圧倒的優位。"
   },
   {
-    id: 20, name: "20区", areas: "相模原市南区・座間市", prediction: "接戦", intensity: "激戦",
+    id: 20, name: "20区", areas: "相模原市南区・座間市", prediction: "中道", intensity: "中道優勢",
     candidates: [
-      { name: "甘利明", party: "自民", status: "元", times: 13 },
-      { name: "大塚小百合", party: "中道", status: "前", times: 1 }
+      { name: "金沢洋一", party: "自民", status: "新", times: 0 },
+      { name: "大塚小百合", party: "中道", status: "前", times: 2 }
     ],
-    analysis: "甘利氏が13区から移動。大塚氏との一騎打ちは大接戦。"
+    analysis: "甘利氏引退。自民は元維新・金沢氏を擁立も、前回勝利の大塚氏が優位。"
   }
 ];
 
